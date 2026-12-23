@@ -1,5 +1,16 @@
 import { GoogleGenAI, Modality } from "@google/genai";
 
+export const MISSING_API_KEY_MESSAGE =
+    "AI features need your own Gemini API key. Paste it in the \"Gemini API key\" field — it is kept only in your browser session and never sent anywhere except Google's Gemini API. Uploading and previewing photos works without a key.";
+
+function createClient(apiKey: string): GoogleGenAI {
+    const key = apiKey?.trim();
+    if (!key) {
+        throw new Error(MISSING_API_KEY_MESSAGE);
+    }
+    return new GoogleGenAI({ apiKey: key });
+}
+
 /**
  * Sends an image and a text prompt to the Gemini API to get an edited image.
  * @param base64ImageData The base64-encoded string of the original image.
@@ -10,9 +21,10 @@ import { GoogleGenAI, Modality } from "@google/genai";
 export async function editImageWithPrompt(
     base64ImageData: string,
     mimeType: string,
-    prompt: string
+    prompt: string,
+    apiKey: string
 ): Promise<string> {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const ai = createClient(apiKey);
 
     try {
         const response = await ai.models.generateContent({
@@ -61,9 +73,10 @@ export async function editImageWithPrompt(
 export async function analyzeImageWithPrompt(
     base64ImageData: string,
     mimeType: string,
-    prompt: string
+    prompt: string,
+    apiKey: string
 ): Promise<string> {
-    const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+    const ai = createClient(apiKey);
 
     try {
         const response = await ai.models.generateContent({
