@@ -63,9 +63,11 @@ interface ControlPanelProps {
     onGenerate: () => void;
     isLoading: boolean;
     originalImages: ImageFile[];
+    apiKey: string;
+    setApiKey: (apiKey: string) => void;
 }
 
-const ControlPanel: React.FC<ControlPanelProps> = ({ mode, setMode, onImagesSelect, onRemoveImage, onClearImages, prompt, setPrompt, onGenerate, isLoading, originalImages }) => {
+const ControlPanel: React.FC<ControlPanelProps> = ({ mode, setMode, onImagesSelect, onRemoveImage, onClearImages, prompt, setPrompt, onGenerate, isLoading, originalImages, apiKey, setApiKey }) => {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const samplePrompts = {
         edit: ["Remove the background", "Make the background white", "Add a subtle shadow", "Improve the lighting"],
@@ -142,7 +144,25 @@ const ControlPanel: React.FC<ControlPanelProps> = ({ mode, setMode, onImagesSele
                 </div>
             </div>
 
-            <button onClick={onGenerate} disabled={isLoading || !prompt || originalImages.length === 0} className="w-full mt-auto flex justify-center items-center gap-2 py-3 px-4 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 disabled:bg-gray-600 disabled:cursor-not-allowed transition-all duration-300 transform active:scale-95">
+            <div className="flex flex-col space-y-2">
+                <label htmlFor="gemini-api-key" className="text-lg font-semibold text-white">3. Gemini API key</label>
+                <input
+                    id="gemini-api-key"
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder="Paste your own Gemini API key"
+                    className="w-full p-3 bg-gray-900 border border-gray-700 rounded-md text-gray-200 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-all"
+                />
+                <p className="text-xs text-gray-400">
+                    AI editing/analysis needs your own key (free from{' '}
+                    <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="text-indigo-400 underline">Google AI Studio</a>
+                    ). It is kept only in this browser session, never stored on a server. Uploading and previewing photos works without a key.
+                </p>
+            </div>
+
+            <button onClick={onGenerate} disabled={isLoading || !prompt || originalImages.length === 0 || !apiKey.trim()} className="w-full mt-auto flex justify-center items-center gap-2 py-3 px-4 bg-indigo-600 text-white font-bold rounded-lg hover:bg-indigo-700 disabled:bg-gray-600 disabled:cursor-not-allowed transition-all duration-300 transform active:scale-95">
                 {isLoading ? (
                     <><svg className="animate-spin -ml-1 mr-3 h-5 w-5 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg> {mode === 'edit' ? 'Generating...' : 'Analyzing...'}</>
                 ) : (
@@ -181,7 +201,7 @@ const ImageResult: React.FC<ImageResultProps> = ({ mode, originalImages, editedI
         document.body.removeChild(link);
     };
 
-    const EditResultCard = ({ item, index }: { item: EditedImageResult, index: number }) => (
+    const EditResultCard: React.FC<{ item: EditedImageResult, index: number }> = ({ item, index }) => (
          <div className="relative group aspect-square bg-gray-900 rounded-lg overflow-hidden shadow-md">
             {item.editedUrl ? (
                 <>
@@ -247,7 +267,9 @@ const ImageResult: React.FC<ImageResultProps> = ({ mode, originalImages, editedI
         <div className="relative w-full h-full bg-gray-800/50 rounded-2xl flex justify-center items-center p-4 md:p-6 overflow-hidden">
             {!hasAnyContent && (
                 <div className="text-center text-gray-500">
-                    <IconSparkles />
+                    <div className="mx-auto w-12 h-12 rounded-full bg-gray-700/60 flex items-center justify-center text-indigo-300" aria-hidden="true">
+                        <IconSparkles />
+                    </div>
                     <h3 className="mt-4 text-lg font-medium text-gray-300">Your results will appear here</h3>
                     <p className="mt-1 text-sm">{mode === 'edit' ? "Upload images and describe the changes." : "Upload an image and ask a question."}</p>
                 </div>
@@ -280,6 +302,9 @@ const ImageResult: React.FC<ImageResultProps> = ({ mode, originalImages, editedI
 
 // --- Main App Component ---
 const LOCAL_STORAGE_KEY = 'ai-photo-editor-last-session';
+// Visitor-supplied Gemini key: sessionStorage only, so it is cleared when
+// the tab closes and is never baked into the deployed bundle.
+const API_KEY_STORAGE_KEY = 'ai-photo-editor-gemini-key';
 
 export default function App() {
     const [mode, setMode] = useState<Mode>('edit');
@@ -290,6 +315,16 @@ export default function App() {
     const [isLoading, setIsLoading] = useState<boolean>(false);
     const [error, setError] = useState<string | null>(null);
     const [progress, setProgress] = useState<{ current: number, total: number } | null>(null);
+    const [apiKey, setApiKeyState] = useState<string>(() => {
+        try { return sessionStorage.getItem(API_KEY_STORAGE_KEY) ?? ''; } catch { return ''; }
+    });
+    const setApiKey = useCallback((value: string) => {
+        setApiKeyState(value);
+        try {
+            if (value.trim()) sessionStorage.setItem(API_KEY_STORAGE_KEY, value);
+            else sessionStorage.removeItem(API_KEY_STORAGE_KEY);
+        } catch { /* storage unavailable: key still works for this page view */ }
+    }, []);
 
     // Load previous session on component mount for edit mode only
     useEffect(() => {
@@ -352,6 +387,10 @@ export default function App() {
             setError('Please upload an image and provide a prompt.');
             return;
         }
+        if (!apiKey.trim()) {
+            setError('AI features need your own Gemini API key — paste it in the "Gemini API key" field. It stays in your browser session only.');
+            return;
+        }
 
         setIsLoading(true);
         setError(null);
@@ -366,7 +405,7 @@ export default function App() {
                 try {
                     const base64Data = image.url.split(',')[1];
                     const mimeType = image.file.type;
-                    const generatedBase64 = await editImageWithPrompt(base64Data, mimeType, prompt);
+                    const generatedBase64 = await editImageWithPrompt(base64Data, mimeType, prompt, apiKey);
                     results.push({ originalUrl: image.url, editedUrl: `data:${mimeType};base64,${generatedBase64}` });
                 } catch (err) {
                     console.error(`Failed to process image ${i + 1}:`, err);
@@ -386,7 +425,7 @@ export default function App() {
                 const image = originalImages[0];
                 const base64Data = image.url.split(',')[1];
                 const mimeType = image.file.type;
-                const textResult = await analyzeImageWithPrompt(base64Data, mimeType, prompt);
+                const textResult = await analyzeImageWithPrompt(base64Data, mimeType, prompt, apiKey);
                 setAnalysisResult(textResult);
             } catch(err) {
                 setError(err instanceof Error ? err.message : "An unknown error occurred during analysis.");
@@ -394,7 +433,7 @@ export default function App() {
         }
         
         setIsLoading(false);
-    }, [originalImages, prompt, mode]);
+    }, [originalImages, prompt, mode, apiKey]);
 
     return (
         <div className="min-h-screen bg-gray-900 text-white font-sans flex flex-col">
@@ -417,6 +456,8 @@ export default function App() {
                     setPrompt={setPrompt}
                     onGenerate={handleGenerate}
                     isLoading={isLoading}
+                    apiKey={apiKey}
+                    setApiKey={setApiKey}
                 />
                 <ImageResult 
                     mode={mode}
